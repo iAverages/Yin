@@ -405,7 +405,10 @@ fn refresh_media(ctx: &CommandContext) -> CommandFuture<'_> {
         raw::request(
             &ctx.state.http,
             &update,
-            Some(&json!({"components": message["components"]})),
+            Some(&json!({
+                "allowed_mentions": {"parse": []},
+                "components": message["components"],
+            })),
         )
         .await?;
 
