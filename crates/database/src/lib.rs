@@ -10,6 +10,7 @@ use sqlx::mysql::MySqlPoolOptions;
 
 pub use config::DatabaseConfig;
 pub use error::DatabaseError;
+pub use repositories::booster_roles::{BoosterRole, BoosterRoleRepository, BoosterRoleStyle};
 pub use repositories::custom_commands::{CustomCommand, CustomCommandRepository};
 pub use repositories::guild_directory::{BotGuild, GuildDirectoryRepository};
 pub use repositories::guild_settings::{GuildSettings, GuildSettingsRepository};

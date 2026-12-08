@@ -9,6 +9,8 @@ pub struct GuildSettings {
     pub guild_id: u64,
     pub command_prefix: Option<String>,
     pub translation_language: Option<String>,
+    pub booster_roles_enabled: bool,
+    pub booster_role_anchor_id: Option<u64>,
 }
 
 pub struct GuildSettingsRepository<'a> {
@@ -85,6 +87,8 @@ impl<'a> GuildSettingsRepository<'a> {
             guild_id: row.get("guild_id"),
             command_prefix: row.get("command_prefix"),
             translation_language: row.get("translation_language"),
+            booster_roles_enabled: row.get("booster_roles_enabled"),
+            booster_role_anchor_id: row.get("booster_role_anchor_id"),
         }))
     }
 
@@ -157,6 +161,30 @@ impl<'a> GuildSettingsRepository<'a> {
 
         Ok(())
     }
+
+    pub async fn set_booster_roles(
+        &self,
+        guild_id: u64,
+        enabled: bool,
+        anchor_id: Option<u64>,
+    ) -> Result<(), DatabaseError> {
+        sqlx::query(
+            r#"
+            INSERT INTO guild_settings (guild_id, booster_roles_enabled, booster_role_anchor_id)
+            VALUES (?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                booster_roles_enabled = VALUES(booster_roles_enabled),
+                booster_role_anchor_id = VALUES(booster_role_anchor_id)
+            "#,
+        )
+        .bind(guild_id)
+        .bind(enabled)
+        .bind(anchor_id)
+        .execute(self.database.pool())
+        .await?;
+
+        Ok(())
+    }
 }
 
 fn guild_settings_by_guild_id_query(guild_id: u64) -> SelectStatement {
@@ -165,6 +193,8 @@ fn guild_settings_by_guild_id_query(guild_id: u64) -> SelectStatement {
             Alias::new("guild_id"),
             Alias::new("command_prefix"),
             Alias::new("translation_language"),
+            Alias::new("booster_roles_enabled"),
+            Alias::new("booster_role_anchor_id"),
         ])
         .from(Alias::new("guild_settings"))
         .and_where(Expr::col(Alias::new("guild_id")).eq(guild_id))
