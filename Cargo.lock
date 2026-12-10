@@ -726,6 +726,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "feature-booster-roles"
+version = "0.1.0"
+dependencies = [
+ "bot-core",
+ "database",
+ "twilight-http",
+ "twilight-interactions",
+ "twilight-model",
+]
+
+[[package]]
 name = "feature-endfield"
 version = "0.1.0"
 dependencies = [
@@ -781,6 +792,7 @@ version = "0.1.0"
 dependencies = [
  "bot-core",
  "database",
+ "feature-booster-roles",
  "feature-social",
  "serde_json",
  "twilight-http",

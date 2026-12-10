@@ -1,0 +1,11 @@
+[package]
+name = "feature-booster-roles"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bot-core.workspace = true
+database.workspace = true
+twilight-http.workspace = true
+twilight-interactions.workspace = true
+twilight-model.workspace = true

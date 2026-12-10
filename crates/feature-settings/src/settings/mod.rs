@@ -139,6 +139,8 @@ pub enum GuildCommand {
     Social(social::ServerSocialCommand),
     #[command(name = "commands")]
     Commands(CustomCommands),
+    #[command(name = "booster-roles")]
+    BoosterRoles(feature_booster_roles::BoosterRolesCommand),
 }
 
 fn manage_guild() -> Permissions {
@@ -166,6 +168,9 @@ pub fn run_guild(ctx: &CommandContext) -> CommandFuture<'_> {
             GuildCommand::Language(command) => language::run(ctx, command).await,
             GuildCommand::Social(command) => social::run(ctx, command).await,
             GuildCommand::Commands(command) => custom_commands::run(ctx, command).await,
+            GuildCommand::BoosterRoles(command) => {
+                feature_booster_roles::run_admin(ctx, command).await
+            }
         }
     })
 }
