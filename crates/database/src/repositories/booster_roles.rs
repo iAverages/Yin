@@ -21,8 +21,6 @@ pub struct BoosterRoleStyle {
     pub primary_color: RoleColor,
     pub secondary_color: Option<RoleColor>,
     pub holographic: bool,
-    pub icon: Option<String>,
-    pub unicode_emoji: Option<String>,
 }
 
 const COLUMNS: &str = "guild_id, user_id, role_id, name, primary_color, secondary_color, \
@@ -69,15 +67,13 @@ impl<'a> BoosterRoleRepository<'a> {
         sqlx::query(
             r#"
             INSERT INTO booster_roles
-                (guild_id, user_id, name, primary_color, secondary_color, holographic, icon, unicode_emoji)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (guild_id, user_id, name, primary_color, secondary_color, holographic)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE
                 name = VALUES(name),
                 primary_color = VALUES(primary_color),
                 secondary_color = VALUES(secondary_color),
-                holographic = VALUES(holographic),
-                icon = VALUES(icon),
-                unicode_emoji = VALUES(unicode_emoji)
+                holographic = VALUES(holographic)
             "#,
         )
         .bind(guild_id)
@@ -86,11 +82,29 @@ impl<'a> BoosterRoleRepository<'a> {
         .bind(style.primary_color.get())
         .bind(style.secondary_color.map(RoleColor::get))
         .bind(style.holographic)
-        .bind(&style.icon)
-        .bind(&style.unicode_emoji)
         .execute(self.database.pool())
         .await?;
 
+        Ok(())
+    }
+
+    /// Replaces the icon on an existing row. Pass at most one of `icon` and `unicode_emoji`.
+    pub async fn set_icon(
+        &self,
+        guild_id: u64,
+        user_id: u64,
+        icon: Option<&str>,
+        unicode_emoji: Option<&str>,
+    ) -> Result<(), DatabaseError> {
+        sqlx::query(
+            "UPDATE booster_roles SET icon = ?, unicode_emoji = ? WHERE guild_id = ? AND user_id = ?",
+        )
+        .bind(icon)
+        .bind(unicode_emoji)
+        .bind(guild_id)
+        .bind(user_id)
+        .execute(self.database.pool())
+        .await?;
         Ok(())
     }
 
@@ -182,8 +196,6 @@ mod tests {
             primary_color: RoleColor::parse("#ff00aa").unwrap(),
             secondary_color: None,
             holographic: false,
-            icon: None,
-            unicode_emoji: Some("⭐".to_owned()),
         }
     }
 
@@ -197,6 +209,7 @@ mod tests {
 
         roles.upsert_style(10, 1, &style("Star")).await?;
         roles.set_role_id(10, 1, Some(500)).await?;
+        roles.set_icon(10, 1, None, Some("⭐")).await?;
         roles.upsert_style(10, 1, &style("Comet")).await?;
 
         let saved = roles.find(10, 1).await?.unwrap();

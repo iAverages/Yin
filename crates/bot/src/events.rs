@@ -14,6 +14,7 @@ pub async fn handle(
     event: Event,
 ) -> Result<(), Error> {
     feature_guilds::handle_event(&state.database, shard_id, &event).await?;
+    feature_booster_roles::handle_event(&state, &event).await?;
 
     match event {
         Event::Ready(ready) => tracing::info!(

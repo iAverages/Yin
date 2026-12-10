@@ -26,6 +26,7 @@ pub struct Command {
     pub definition: CommandDefinition,
     pub run: fn(&CommandContext) -> CommandFuture<'_>,
     pub ephemeral: bool,
+    pub per_guild: bool,
 }
 
 impl Command {
@@ -37,6 +38,7 @@ impl Command {
             definition,
             run,
             ephemeral: false,
+            per_guild: false,
         }
     }
 
@@ -46,6 +48,11 @@ impl Command {
 
     pub fn ephemeral(mut self) -> Self {
         self.ephemeral = true;
+        self
+    }
+
+    pub fn per_guild(mut self) -> Self {
+        self.per_guild = true;
         self
     }
 }

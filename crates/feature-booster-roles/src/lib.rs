@@ -1,5 +1,9 @@
 mod admin;
+mod command;
+mod registration;
+mod sync;
 
+use bot_core::command::Command;
 use bot_core::{BotState, Error};
 use database::{BoosterRole, BoosterRoleRepository};
 use twilight_http::api_error::ApiError;
@@ -8,8 +12,18 @@ use twilight_model::id::Id;
 use twilight_model::id::marker::GuildMarker;
 
 pub use admin::{BoosterRolesCommand, run as run_admin};
+pub use registration::handle_event;
+pub use sync::sync_role;
 
 const UNKNOWN_ROLE: u64 = 10011;
+
+pub fn commands() -> Vec<Command> {
+    vec![
+        Command::slash::<command::BoosterRoleCommand>(command::run)
+            .ephemeral()
+            .per_guild(),
+    ]
+}
 
 pub async fn remove_role(state: &BotState, role: &BoosterRole) -> Result<(), Error> {
     delete_discord_role(state, role).await?;
@@ -37,10 +51,17 @@ async fn delete_discord_role(state: &BotState, role: &BoosterRole) -> Result<(),
 }
 
 fn is_unknown_role(error: &ErrorType) -> bool {
-    matches!(
-        error,
-        ErrorType::Response { error: ApiError::General(general), .. } if general.code == UNKNOWN_ROLE
-    )
+    api_error_code(error) == Some(UNKNOWN_ROLE)
+}
+
+fn api_error_code(error: &ErrorType) -> Option<u64> {
+    match error {
+        ErrorType::Response {
+            error: ApiError::General(general),
+            ..
+        } => Some(general.code),
+        _ => None,
+    }
 }
 
 fn bot_top_position(state: &BotState, guild_id: Id<GuildMarker>) -> Option<i64> {

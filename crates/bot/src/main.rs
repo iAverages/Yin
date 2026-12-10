@@ -72,6 +72,7 @@ async fn main() -> Result<(), Error> {
         panel_url: config.panel_url,
         database: database.clone(),
         feature_flags,
+        application_id: application.id,
         http: http.clone(),
         cache: cache.clone(),
         owner_ids,
@@ -173,7 +174,8 @@ async fn purge_departed_guilds(database: Arc<database::Database>) {
 }
 
 fn commands() -> Vec<Command> {
-    let mut commands = feature_endfield::commands();
+    let mut commands = feature_booster_roles::commands();
+    commands.extend(feature_endfield::commands());
     commands.extend(feature_info::commands());
     commands.extend(feature_settings::commands());
     commands.extend(feature_social::commands());
@@ -189,6 +191,7 @@ async fn register_commands(
 ) -> Result<(), Error> {
     let definitions: Vec<_> = commands
         .iter()
+        .filter(|command| !command.per_guild)
         .map(|command| command.definition.clone())
         .collect();
 

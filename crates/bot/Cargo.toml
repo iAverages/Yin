@@ -7,6 +7,7 @@ edition = "2024"
 bot-core.workspace = true
 database.workspace = true
 feature-admin.workspace = true
+feature-booster-roles.workspace = true
 feature-endfield.workspace = true
 feature-guilds.workspace = true
 feature-flags.workspace = true

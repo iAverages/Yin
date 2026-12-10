@@ -242,6 +242,7 @@ dependencies = [
  "bot-core",
  "database",
  "feature-admin",
+ "feature-booster-roles",
  "feature-endfield",
  "feature-flags",
  "feature-guilds",
@@ -729,8 +730,12 @@ dependencies = [
 name = "feature-booster-roles"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bot-core",
  "database",
+ "reqwest 0.12.28",
+ "serde_json",
+ "tracing",
  "twilight-http",
  "twilight-interactions",
  "twilight-model",

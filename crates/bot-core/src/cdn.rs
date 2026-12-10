@@ -1,5 +1,5 @@
 use twilight_model::id::Id;
-use twilight_model::id::marker::{GuildMarker, UserMarker};
+use twilight_model::id::marker::{GuildMarker, RoleMarker, UserMarker};
 use twilight_model::user::User;
 use twilight_model::util::ImageHash;
 
@@ -29,6 +29,10 @@ pub fn guild_icon_url(guild_id: Id<GuildMarker>, icon: Option<&ImageHash>) -> Op
         let ext = if hash.is_animated() { "gif" } else { "webp" };
         format!("{CDN}/icons/{guild_id}/{hash}.{ext}")
     })
+}
+
+pub fn role_icon_url(role_id: Id<RoleMarker>, icon: &ImageHash) -> String {
+    format!("{CDN}/role-icons/{role_id}/{icon}.png")
 }
 
 #[cfg(test)]
