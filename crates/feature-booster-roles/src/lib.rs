@@ -1,21 +1,24 @@
 mod admin;
 mod command;
+mod lifecycle;
 mod registration;
 mod sync;
 
 use bot_core::command::Command;
 use bot_core::{BotState, Error};
 use database::{BoosterRole, BoosterRoleRepository};
+use tokio::sync::{Mutex, MutexGuard};
 use twilight_http::api_error::ApiError;
 use twilight_http::error::ErrorType;
+use twilight_model::gateway::event::Event;
 use twilight_model::id::Id;
 use twilight_model::id::marker::GuildMarker;
 
 pub use admin::{BoosterRolesCommand, run as run_admin};
-pub use registration::handle_event;
-pub use sync::sync_role;
 
 const UNKNOWN_ROLE: u64 = 10011;
+
+static SYNC: Mutex<()> = Mutex::const_new(());
 
 pub fn commands() -> Vec<Command> {
     vec![
@@ -25,7 +28,17 @@ pub fn commands() -> Vec<Command> {
     ]
 }
 
-pub async fn remove_role(state: &BotState, role: &BoosterRole) -> Result<(), Error> {
+pub async fn handle_event(state: &BotState, event: &Event) -> Result<(), Error> {
+    let registered = registration::handle_event(state, event).await;
+    lifecycle::handle_event(state, event).await?;
+    registered
+}
+
+async fn sync_lock() -> MutexGuard<'static, ()> {
+    SYNC.lock().await
+}
+
+async fn remove_role(state: &BotState, role: &BoosterRole) -> Result<(), Error> {
     delete_discord_role(state, role).await?;
 
     BoosterRoleRepository::new(&state.database)

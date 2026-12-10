@@ -11,8 +11,9 @@ use twilight_model::id::Id;
 use twilight_model::id::marker::{GuildMarker, RoleMarker, UserMarker};
 
 use crate::command::{SetRole, download_data_uri, error, parse_edit, save};
+use crate::lifecycle::{reconcile, refresh};
 use crate::registration::{register_command, unregister_command};
-use crate::{bot_top_position, delete_discord_role, remove_role};
+use crate::{bot_top_position, delete_discord_role, remove_role, sync_lock};
 
 #[derive(CommandModel, CreateCommand)]
 #[command(
@@ -140,6 +141,7 @@ pub async fn run(ctx: &CommandContext, command: BoosterRolesCommand) -> Result<(
                 .await?;
 
             register_command(&ctx.state, guild_id).await?;
+            reconcile(&ctx.state, guild_id).await?;
 
             ctx.send(
                 Embed::new(EmbedKind::Success, "Booster Roles Enabled")
@@ -163,6 +165,7 @@ pub async fn run(ctx: &CommandContext, command: BoosterRolesCommand) -> Result<(
             unregister_command(&ctx.state, guild_id).await?;
 
             let mut removed = 0;
+            let _lock = sync_lock().await;
             for role in roles.list(guild_id.get()).await? {
                 if role.role_id.is_some() {
                     remove_role(&ctx.state, &role).await?;
@@ -181,6 +184,7 @@ pub async fn run(ctx: &CommandContext, command: BoosterRolesCommand) -> Result<(
         BoosterRolesCommand::Reset(ResetBoosterRole { member }) => {
             ctx.defer().await?;
 
+            let _lock = sync_lock().await;
             let Some(role) = roles.find(guild_id.get(), member.get()).await? else {
                 return ctx
                     .send(
@@ -202,7 +206,10 @@ pub async fn run(ctx: &CommandContext, command: BoosterRolesCommand) -> Result<(
         }
 
         BoosterRolesCommand::Grant(GrantBoosterRole { member }) => {
+            ctx.defer().await?;
+
             roles.grant(guild_id.get(), member.get()).await?;
+            refresh(&ctx.state, guild_id, member).await?;
 
             ctx.send(
                 Embed::new(EmbedKind::Success, "Access Granted").description(format!(
@@ -213,6 +220,8 @@ pub async fn run(ctx: &CommandContext, command: BoosterRolesCommand) -> Result<(
         }
 
         BoosterRolesCommand::Revoke(RevokeBoosterRole { member }) => {
+            ctx.defer().await?;
+
             if !roles.revoke(guild_id.get(), member.get()).await? {
                 return ctx
                     .send(
@@ -221,6 +230,8 @@ pub async fn run(ctx: &CommandContext, command: BoosterRolesCommand) -> Result<(
                     )
                     .await;
             }
+
+            refresh(&ctx.state, guild_id, member).await?;
 
             ctx.send(
                 Embed::new(EmbedKind::Success, "Access Revoked")
@@ -313,6 +324,7 @@ async fn bind(
     }
 
     let roles = BoosterRoleRepository::new(&ctx.state.database);
+    let _lock = sync_lock().await;
 
     if let Some(owner) = roles.find_by_role(guild_id.get(), role_id.get()).await?
         && owner.user_id != member.get()

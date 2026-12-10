@@ -79,6 +79,7 @@ async fn main() -> Result<(), Error> {
     });
 
     let intents = Intents::GUILDS
+        | Intents::GUILD_MEMBERS
         | Intents::GUILD_MESSAGES
         | Intents::DIRECT_MESSAGES
         | Intents::MESSAGE_CONTENT;

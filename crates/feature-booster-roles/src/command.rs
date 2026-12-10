@@ -11,7 +11,7 @@ use twilight_model::id::Id;
 use twilight_model::id::marker::RoleMarker;
 
 use crate::sync::{GuildFeatures, sync_role};
-use crate::{api_error_code, delete_discord_role};
+use crate::{api_error_code, delete_discord_role, sync_lock};
 
 const MAX_ICON_BYTES: u64 = 256 * 1024;
 
@@ -145,6 +145,7 @@ async fn remove(ctx: &CommandContext) -> Result<(), Error> {
 
     let (guild_id, user_id) = ids(ctx);
     let repository = BoosterRoleRepository::new(&ctx.state.database);
+    let _lock = sync_lock().await;
 
     let Some(role) = repository.find(guild_id, user_id).await? else {
         return ctx
@@ -189,6 +190,7 @@ pub(crate) async fn save(
     };
 
     let repository = BoosterRoleRepository::new(&ctx.state.database);
+    let _lock = sync_lock().await;
     let existing = repository.find(guild_id, user_id).await?;
 
     let Some(style) = merged_style(existing.as_ref(), &edit) else {
