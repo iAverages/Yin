@@ -1,6 +1,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use bot_core::Error;
+use bot_core::cdn::emoji_url;
 use bot_core::command::{CommandContext, CommandFuture};
 use bot_core::response::{Embed, EmbedKind};
 use database::settings::{BoosterRoleName, RoleColor};
@@ -8,7 +9,7 @@ use database::{BoosterRole, BoosterRoleRepository, BoosterRoleStyle, GuildSettin
 use twilight_interactions::command::{CommandModel, CreateCommand};
 use twilight_model::channel::Attachment;
 use twilight_model::id::Id;
-use twilight_model::id::marker::RoleMarker;
+use twilight_model::id::marker::{EmojiMarker, RoleMarker};
 
 use crate::sync::{GuildFeatures, sync_role};
 use crate::{api_error_code, delete_discord_role, sync_lock};
@@ -43,7 +44,7 @@ pub struct SetRole {
     pub(crate) gradient_color: Option<String>,
     /// Use Discord's holographic style instead of the colors
     pub(crate) holographic: Option<bool>,
-    /// A standard emoji as the icon
+    /// A standard or custom emoji as the icon
     pub(crate) emoji: Option<String>,
     /// A PNG or JPEG image up to 256 KB as the icon
     pub(crate) image: Option<Attachment>,
@@ -61,6 +62,7 @@ pub(crate) struct RoleEdit<'a> {
 
 enum IconEdit<'a> {
     Emoji(&'a str),
+    CustomEmoji(Id<EmojiMarker>),
     Image(&'a Attachment),
     Remove,
 }
@@ -186,6 +188,17 @@ pub(crate) async fn save(
                     .await;
             }
         },
+        Some(IconEdit::CustomEmoji(emoji_id)) => {
+            match download_data_uri(&emoji_url(emoji_id), "image/png").await {
+                Ok(icon) => Some(icon),
+                Err(failure) if is_not_found(&failure) => {
+                    return ctx
+                        .send(error("Unknown Emoji", "That custom emoji doesn't exist."))
+                        .await;
+                }
+                Err(failure) => return Err(failure),
+            }
+        }
         _ => None,
     };
 
@@ -274,10 +287,7 @@ pub(crate) fn parse_edit(options: &SetRole) -> Result<RoleEdit<'_>, &'static str
 
     let icon = match (emoji, &options.image, options.remove_icon == Some(true)) {
         (None, None, false) => None,
-        (Some(emoji), None, false) if emoji.chars().count() > 32 => {
-            return Err("That isn't a standard emoji.");
-        }
-        (Some(emoji), None, false) => Some(IconEdit::Emoji(emoji)),
+        (Some(emoji), None, false) => Some(parse_emoji(emoji)?),
         (None, Some(image), false) => Some(IconEdit::Image(image)),
         (None, None, true) => Some(IconEdit::Remove),
         _ => return Err("Pick only one of `emoji`, `image` or `remove_icon`."),
@@ -299,6 +309,27 @@ pub(crate) fn parse_edit(options: &SetRole) -> Result<RoleEdit<'_>, &'static str
         holographic: options.holographic,
         icon,
     })
+}
+
+fn parse_emoji(emoji: &str) -> Result<IconEdit<'_>, &'static str> {
+    // custom emojis arrive as <:name:id>, or <a:name:id> when animated
+    let custom = emoji
+        .strip_prefix('<')
+        .and_then(|emoji| emoji.strip_suffix('>'));
+
+    if let Some(custom) = custom {
+        return custom
+            .rsplit_once(':')
+            .and_then(|(_, id)| id.parse().ok())
+            .map(IconEdit::CustomEmoji)
+            .ok_or("That isn't an emoji.");
+    }
+
+    if emoji.chars().count() > 32 {
+        return Err("That isn't an emoji.");
+    }
+
+    Ok(IconEdit::Emoji(emoji))
 }
 
 fn parse_color(value: &str) -> Result<RoleColor, &'static str> {
@@ -381,7 +412,7 @@ async fn sync(
             "Yin can't manage this role. It needs Manage Roles, and its highest role must be above the custom roles."
         }
         Some(50035) => {
-            "Discord rejected this style. Check the emoji is a standard emoji and the image is a valid PNG or JPEG."
+            "Discord rejected this style. Check the emoji is a standard or custom emoji and the image is a valid PNG or JPEG."
         }
         Some(30005) => "This server has reached Discord's 250 role limit.",
         _ => return Err(failure),
@@ -412,6 +443,13 @@ async fn icon_data_uri(image: &Attachment) -> Result<Option<String>, Error> {
 pub(crate) async fn download_data_uri(url: &str, mime: &str) -> Result<String, Error> {
     let bytes = reqwest::get(url).await?.error_for_status()?.bytes().await?;
     Ok(format!("data:{mime};base64,{}", STANDARD.encode(&bytes)))
+}
+
+fn is_not_found(error: &Error) -> bool {
+    error
+        .downcast_ref::<reqwest::Error>()
+        .and_then(reqwest::Error::status)
+        == Some(reqwest::StatusCode::NOT_FOUND)
 }
 
 fn saved(ctx: &CommandContext, role: &BoosterRole, role_id: Id<RoleMarker>) -> Embed {
@@ -527,6 +565,20 @@ mod tests {
             ..emoji
         };
         assert!(parse_edit(&both).is_err());
+    }
+
+    #[test]
+    fn custom_emojis_are_read_by_id() {
+        for emoji in ["<:meow:123>", "<a:meow:123>"] {
+            assert!(matches!(
+                parse_emoji(emoji),
+                Ok(IconEdit::CustomEmoji(id)) if id.get() == 123
+            ));
+        }
+
+        for emoji in ["<:meow:>", "<:meow:0>", "<meow>", "<@123>"] {
+            assert!(parse_emoji(emoji).is_err());
+        }
     }
 
     #[test]

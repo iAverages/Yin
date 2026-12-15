@@ -97,7 +97,7 @@ pub struct AdminSetRole {
     gradient_color: Option<String>,
     /// Use Discord's holographic style instead of the colors
     holographic: Option<bool>,
-    /// A standard emoji as the icon
+    /// A standard or custom emoji as the icon
     emoji: Option<String>,
     /// A PNG or JPEG image up to 256 KB as the icon
     image: Option<Attachment>,
