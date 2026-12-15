@@ -1,10 +1,12 @@
+use std::cmp::Reverse;
+
 use bot_core::{BotState, Error};
 use database::BoosterRole;
 use twilight_model::guild::{GuildFeature, Permissions, RoleColors, RolePosition};
 use twilight_model::id::Id;
 use twilight_model::id::marker::{GuildMarker, RoleMarker};
 
-use crate::{bot_top_position, is_unknown_role};
+use crate::is_unknown_role;
 
 // discord forces these values whenever a role sends a tertiary color
 const HOLOGRAPHIC: RoleColors = RoleColors {
@@ -32,17 +34,9 @@ pub async fn sync_role(
         None => create_role(state, role, &colors, features).await?,
     };
 
-    if let Some(position) = target_position(state, guild_id, anchor_id) {
-        state
-            .http
-            .update_role_positions(
-                guild_id,
-                &[RolePosition {
-                    id: role_id,
-                    position,
-                }],
-            )
-            .await?;
+    // the role id isn't saved yet, so failing here would leave an untracked role behind
+    if let Err(error) = place_role(state, guild_id, role_id, anchor_id.map(Id::new)).await {
+        tracing::error!(guild_id = guild_id.get(), %error, "failed to place booster role");
     }
 
     state
@@ -138,39 +132,78 @@ fn role_colors(role: &BoosterRole, enhanced: bool) -> RoleColors {
     }
 }
 
-fn target_position(
+async fn place_role(
     state: &BotState,
     guild_id: Id<GuildMarker>,
-    anchor_id: Option<u64>,
-) -> Option<u64> {
-    let anchor = match anchor_id {
-        Some(anchor_id) => state.cache.role(Id::new(anchor_id))?.position,
-        None => {
-            state
-                .cache
-                .guild_roles(guild_id)?
-                .iter()
-                .filter_map(|role_id| state.cache.role(*role_id))
-                .find(|role| {
-                    role.tags
-                        .as_ref()
-                        .is_some_and(|tags| tags.premium_subscriber)
-                })?
-                .position
-        }
+    role_id: Id<RoleMarker>,
+    anchor_id: Option<Id<RoleMarker>>,
+) -> Result<(), Error> {
+    let roles = state.http.roles(guild_id).await?.models().await?;
+
+    let anchor_id = anchor_id.or_else(|| {
+        roles
+            .iter()
+            .find(|role| {
+                role.tags
+                    .as_ref()
+                    .is_some_and(|tags| tags.premium_subscriber)
+            })
+            .map(|role| role.id)
+    });
+
+    let positions = roles.iter().map(|role| (role.id, role.position)).collect();
+    let moves = anchor_id.and_then(|anchor_id| moves_above(positions, role_id, anchor_id));
+
+    let Some(moves) = moves else {
+        tracing::warn!(guild_id = guild_id.get(), "booster role anchor not found");
+        return Ok(());
     };
 
-    let target = anchor + 1;
-
-    if bot_top_position(state, guild_id).is_some_and(|bot| target >= bot) {
-        tracing::warn!(
-            guild_id = guild_id.get(),
-            "booster role anchor is not below the bot's highest role"
-        );
-        return None;
+    if !moves.is_empty() {
+        state.http.update_role_positions(guild_id, &moves).await?;
     }
 
-    u64::try_from(target).ok()
+    Ok(())
+}
+
+// discord needs a position for every role between the old and new spot, not just the moved one
+fn moves_above(
+    mut roles: Vec<(Id<RoleMarker>, i64)>,
+    role_id: Id<RoleMarker>,
+    anchor_id: Id<RoleMarker>,
+) -> Option<Vec<RolePosition>> {
+    // roles sharing a position are ordered by id, older ones higher
+    roles.sort_by_key(|&(id, position)| (position, Reverse(id)));
+
+    let from = roles.iter().position(|(id, _)| *id == role_id)?;
+    let anchor = roles.iter().position(|(id, _)| *id == anchor_id)?;
+
+    if from == anchor || from == anchor + 1 {
+        return Some(Vec::new());
+    }
+
+    let affected = if from < anchor {
+        &roles[from..=anchor]
+    } else {
+        &roles[anchor + 1..=from]
+    };
+
+    let mut ids: Vec<_> = affected.iter().map(|(id, _)| *id).collect();
+    if from < anchor {
+        ids.rotate_left(1);
+    } else {
+        ids.rotate_right(1);
+    }
+
+    let mut next = 0;
+    let moves = ids.into_iter().zip(affected).map(|(id, (_, slot))| {
+        let position = u64::try_from(*slot).unwrap_or(0).max(next);
+        next = position + 1;
+
+        RolePosition { id, position }
+    });
+
+    Some(moves.collect())
 }
 
 #[cfg(test)]
@@ -226,5 +259,55 @@ mod tests {
     #[test]
     fn holographic_uses_discords_preset() {
         assert_eq!(role_colors(&role(Some(0x00aaff), true), true), HOLOGRAPHIC);
+    }
+
+    fn moves(roles: &[(u64, i64)], role_id: u64, anchor_id: u64) -> Option<Vec<(u64, u64)>> {
+        let roles = roles
+            .iter()
+            .map(|&(id, position)| (Id::new(id), position))
+            .collect();
+        let moves = moves_above(roles, Id::new(role_id), Id::new(anchor_id))?;
+
+        Some(
+            moves
+                .iter()
+                .map(|role| (role.id.get(), role.position))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn new_roles_move_up_to_an_anchor_directly_below_the_bot() {
+        let (everyone, other, anchor, bot, new) = (1, 2, 3, 4, 9);
+        let roles = [(everyone, 0), (new, 1), (other, 2), (anchor, 3), (bot, 4)];
+
+        assert_eq!(
+            moves(&roles, new, anchor),
+            Some(vec![(other, 1), (anchor, 2), (new, 3)])
+        );
+    }
+
+    #[test]
+    fn roles_far_above_the_anchor_move_down_to_it() {
+        let roles = [(1, 0), (2, 1), (3, 2), (4, 3), (9, 4)];
+
+        assert_eq!(moves(&roles, 9, 2), Some(vec![(9, 2), (3, 3), (4, 4)]));
+    }
+
+    #[test]
+    fn roles_sharing_a_position_get_their_own() {
+        let roles = [(1, 0), (2, 1), (9, 1), (3, 2)];
+
+        assert_eq!(moves(&roles, 9, 3), Some(vec![(2, 1), (3, 2), (9, 3)]));
+    }
+
+    #[test]
+    fn placed_roles_stay_put() {
+        assert_eq!(moves(&[(1, 0), (2, 1), (9, 2)], 9, 2), Some(vec![]));
+    }
+
+    #[test]
+    fn a_missing_anchor_moves_nothing() {
+        assert_eq!(moves(&[(1, 0), (9, 1)], 9, 5), None);
     }
 }
